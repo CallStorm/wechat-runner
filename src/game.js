@@ -153,6 +153,9 @@ class Game {
       wx.onTouchCancel(function (e) { self.onTouchEnd(e); });
       wx.onHide(function () { self.onHide(); });
       wx.onShow(function () { self.onShow(); });
+      if (typeof wx.onWindowResize === 'function') {
+        wx.onWindowResize(function () { self.onResize(); });
+      }
     }
     // 浏览器预览用（tools/preview）
     if (typeof window !== 'undefined' && window.addEventListener) {
@@ -199,7 +202,9 @@ class Game {
       }
     }
     // 其余情况：按下即请求起跳（滑动方向只影响视觉，不影响能不能跳）
-    this.input.jumpPressed = true;
+    if (this.state === STATE.PLAYING) {
+      this.input.jumpPressed = true;
+    }
   }
 
   onTouchMove(e) {
@@ -256,6 +261,14 @@ class Game {
   onShow() {
     // 回到前台时重置计时基准，避免第一帧 dt 巨大
     this.lastTime = this.now();
+  }
+
+  /** 窗口尺寸变了（横竖屏切换、分屏、折叠屏展开）要重新算布局。 */
+  onResize() {
+    this.setupLayout();
+    this.scene.layout = this.layout;
+    this.ui.setLayout(this.layout);
+    this.player.x = this.layout.width * cfg.design.playerXRatio;
   }
 
   hitTest(list, x, y) {

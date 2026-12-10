@@ -200,7 +200,6 @@ class UI {
     if (alpha <= 0.01) return;
     const L = this.layout;
     const arrow = assets.get('icon5');
-    const bubble = assets.get('icon4');
 
     const bw = 300;
     const bh = 108;
@@ -234,7 +233,7 @@ class UI {
     const bubble = assets.get('icon4');
     const bw = 340;
     const bh = 96;
-    const bx = L.width - 40 - bw + offset;
+    const bx = L.width - L.safe.right - 40 - bw + offset;
     const by = L.safe.top + 26;
 
     ctx.save();
