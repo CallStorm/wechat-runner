@@ -2,7 +2,7 @@
  * UI：HUD、暂停面板、结算面板、提示气泡。
  *
  * 全部用 Canvas 2D 手绘 + assets/img/icon_*.png，
- * 不引入任何 UI 框架（小程序没有 DOM，也没有 WXML 可用）。
+ * 不引入任何 UI 框架（小游戏没有 DOM，也没有 WXML 可用）。
  *
  * 所有坐标用设计单位，和游戏逻辑同一套坐标系，
  * 布局常量放在文件顶部，改位置不用满屏找数字。
@@ -133,7 +133,7 @@ class UI {
   // HUD
   // ------------------------------------------------------------------
   /**
-   * @param {object} s {score, coins, lives, maxLives}
+   * @param {object} s {score, coins, lives, maxLives, speed}
    * @returns {Array} 可点击区域
    */
   drawHUD(ctx, s) {
@@ -164,6 +164,11 @@ class UI {
         ctx.globalAlpha = 1;
       }
     }
+
+    // 速度：第一视角下速度是核心反馈，必须让玩家看得见
+    const kmh = Math.round((s.speed || 0) * 3.6);
+    plainText(ctx, kmh + ' km/h', L.width - L.safe.right - 32, L.safe.top + 96,
+      FONT_SIZE.small, 'rgba(255,255,255,0.8)', 'right');
 
     // 暂停按钮
     const bs = 62;
@@ -201,14 +206,13 @@ class UI {
     const L = this.layout;
     const arrow = assets.get('icon5');
 
-    const bw = 300;
-    const bh = 108;
+    const bw = 360;
+    const bh = 116;
     const bx = L.width * 0.5 - bw / 2;
-    const by = L.height * 0.34 + Math.sin(t * 3) * 6;
+    const by = L.height * 0.30 + Math.sin(t * 3) * 6;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    // 气泡
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     roundRect(ctx, bx, by, bw, bh, 26);
     ctx.fill();
@@ -216,13 +220,12 @@ class UI {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // 上箭头图标（提示上滑）
     if (arrow) {
       const size = 52;
       ctx.drawImage(arrow, bx + 22, by + (bh - size) / 2, size, size);
     }
-    plainText(ctx, '上滑跳跃', bx + 88, by + bh / 2 - 14, FONT_SIZE.mid, '#2b3346', 'left');
-    plainText(ctx, '按住跳得更高', bx + 88, by + bh / 2 + 20, FONT_SIZE.tiny, '#6a7386', 'left');
+    plainText(ctx, '上滑跳跃', bx + 92, by + bh / 2 - 16, FONT_SIZE.mid, '#2b3346', 'left');
+    plainText(ctx, '左右滑动变道 · 按住跳更高', bx + 92, by + bh / 2 + 20, FONT_SIZE.tiny, '#6a7386', 'left');
     ctx.restore();
   }
 
@@ -297,7 +300,7 @@ class UI {
     // 操作提示
     const arrow = assets.get('icon5');
     if (arrow) ctx.drawImage(arrow, px + 40, py + 236, 30, 30);
-    plainText(ctx, '上滑跳跃，按住跳更高', px + 80, py + 251, FONT_SIZE.small, '#93a0b8', 'left');
+    plainText(ctx, '上滑跳跃，左右滑动变道', px + 80, py + 251, FONT_SIZE.small, '#93a0b8', 'left');
 
     // 按钮
     const bw = 250;
@@ -315,7 +318,7 @@ class UI {
   // 结算面板
   // ------------------------------------------------------------------
   /**
-   * @param {object} s {score, distance, coins, best, isRecord, showAd}
+   * @param {object} s {score, distance, coins, best, isRecord, showAd, t}
    * @returns {Array} 可点击区域
    */
   drawResult(ctx, s) {
@@ -341,6 +344,15 @@ class UI {
       if (flag) ctx.drawImage(flag, px + pw / 2 + 92, py + 30, 44, 44);
     } else {
       plainText(ctx, '本局结束', px + pw / 2, py + 52, FONT_SIZE.big, '#ffffff', 'center');
+    }
+
+    // 角色：第一视角看不到自己，结算面板让他出来抖抖（跑酷的仪式感）
+    const hero = assets.get('run0') || assets.get('air0');
+    if (hero) {
+      const hh = 92;
+      const hw = hh * (hero.width / hero.height);
+      const hop = Math.abs(Math.sin((s.t || 0) * 4)) * 10;
+      ctx.drawImage(hero, px + 34, py + ph - 208 - hop, hw, hh);
     }
 
     // 数据行

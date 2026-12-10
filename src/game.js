@@ -17,8 +17,11 @@ const storage = require('./storage');
 const leaderboard = require('./leaderboard');
 const cfg = require('./config');
 const Player = require('./player');
-const Scene = require('./scene');
+const World = require('./entities');
 const UI = require('./ui');
+const Road = require('./road');
+const FPV = require('./fpv');
+const Perspective = require('./perspective');
 
 const STATE = {
   LOADING: 'loading',
@@ -41,15 +44,19 @@ class Game {
 
     this.setupLayout();
 
-    this.scene = new Scene(cfg, this.layout);
-    this.player = new Player(cfg);
+    this.perspective = new Perspective(this.layout);
+    this.road = new Road(this.layout, this.perspective);
+    this.world = new World(this.layout, this.perspective);
+    this.player = new Player();
     this.ui = new UI(cfg, this.layout);
+    this.fpv = new FPV(this.layout);
 
     this.buttons = [];        // 当前帧的可点击区域
     this.touch = null;        // 触摸起点
     this.pressedButton = null;
-    this.swiped = false;
-    this.input = { jumpPressed: false, holding: false };
+    this.swipedJump = false;
+    this.swipedLane = false;
+    this.input = { jumpPressed: false, holding: false, laneDelta: 0 };
 
     this.resetRun();
   }
@@ -121,13 +128,14 @@ class Game {
 
   /** 开始一局：重置所有运行时状态。 */
   resetRun() {
-    this.scene.reset();
-    this.player.reset(this.layout.width * cfg.design.playerXRatio, cfg.design.groundY);
+    this.world.reset(1);
+    this.player.reset();
     this.lives = cfg.player.lives;
     this.coins = 0;
     this.bonus = 0;
     this.runTime = 0;
     this.dyingTimer = 0;
+    this.resultTime = 0;
     this.hintAlpha = 1;
     this.hintTime = 0;
     this.orderAlpha = 0;
@@ -137,6 +145,7 @@ class Game {
     this.adRewardUsed = false;
     this.input.jumpPressed = false;
     this.input.holding = false;
+    this.input.laneDelta = 0;
   }
 
   // ------------------------------------------------------------------
@@ -176,6 +185,24 @@ class Game {
         const t = (e.changedTouches && e.changedTouches[0]) || e;
         self.onTouchEnd({ changedTouches: [{ clientX: t.clientX, clientY: t.clientY }] });
       });
+      // 键盘：空格 = 跳，左右方向键 = 变道（浏览器调试用）
+      window.addEventListener('keydown', function (e) {
+        if (e.code === 'Space') {
+          const r = self.canvas.getBoundingClientRect();
+          self.onTouchStart({ touches: [{ clientX: r.width * 0.3, clientY: r.height * 0.5 }] });
+          e.preventDefault();
+        } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+          self.input.laneDelta = e.code === 'ArrowLeft' ? -1 : 1;
+          e.preventDefault();
+        }
+      });
+      window.addEventListener('keyup', function (e) {
+        if (e.code === 'Space') {
+          const r = self.canvas.getBoundingClientRect();
+          self.onTouchEnd({ changedTouches: [{ clientX: r.width * 0.3, clientY: r.height * 0.5 }] });
+          e.preventDefault();
+        }
+      });
     }
   }
 
@@ -192,6 +219,8 @@ class Game {
     const p = this.pointOf(e);
     this.touch = { x: p.x, y: p.y, time: this.now() };
     this.input.holding = true;
+    this.swipedJump = false;
+    this.swipedLane = false;
 
     // 暂停按钮优先处理：点到按钮上就不该触发跳跃
     if (this.state === STATE.PLAYING) {
@@ -201,30 +230,32 @@ class Game {
         return;
       }
     }
-    // 其余情况：按下即请求起跳（滑动方向只影响视觉，不影响能不能跳）
-    if (this.state === STATE.PLAYING) {
-      this.input.jumpPressed = true;
-    }
   }
 
   onTouchMove(e) {
     if (!this.touch) return;
     const p = this.pointOf(e);
-    const dy = this.touch.y - p.y;   // 向上为正
-    const dx = Math.abs(p.x - this.touch.x);
-    // 上滑达到阈值时补一次跳（此时手指还按着，能拿到更高的跳）
-    if (dy > cfg.input.swipeThreshold && dy > dx && !this.swiped) {
-      this.swiped = true;
-      if (this.state === STATE.PLAYING && !this.pressedButton) {
-        this.input.jumpPressed = true;
-      }
+    const dx = p.x - this.touch.x;      // 右为正
+    const dy = this.touch.y - p.y;       // 上为正
+    if (this.state !== STATE.PLAYING || this.pressedButton) return;
+
+    // 上滑 = 跳（手指还按着，所以能拿到更高的跳）
+    if (!this.swipedJump && dy > cfg.input.swipeThreshold && dy > Math.abs(dx)) {
+      this.swipedJump = true;
+      this.input.jumpPressed = true;
+    }
+    // 左右滑 = 变道
+    if (!this.swipedLane && Math.abs(dx) > cfg.input.laneSwipe && Math.abs(dx) > dy) {
+      this.swipedLane = true;
+      this.input.laneDelta = dx < 0 ? -1 : 1;
     }
   }
 
   onTouchEnd(e) {
     const p = this.pointOf(e);
     this.input.holding = false;
-    this.swiped = false;
+    this.swipedJump = false;
+    this.swipedLane = false;
 
     if (this.pressedButton) {
       const id = this.pressedButton;
@@ -235,17 +266,14 @@ class Game {
     }
 
     const dt = (this.now() - (this.touch ? this.touch.time : this.now())) / 1000;
+    const dx = this.touch ? p.x - this.touch.x : 0;
     const dy = this.touch ? this.touch.y - p.y : 0;
-    const dx = this.touch ? Math.abs(p.x - this.touch.x) : 0;
     const moved = Math.sqrt(dx * dx + dy * dy);
     this.touch = null;
 
     if (this.state === STATE.PLAYING) {
-      // 上滑没被 onTouchMove 捕捉到（比如手指很快抬起）—— 这里补上
-      if (dy > cfg.input.swipeThreshold && dy > dx && dt < cfg.input.swipeMaxTime) {
-        this.input.jumpPressed = true;
-      } else if (moved < cfg.input.tapMaxMove && dt < cfg.input.tapMaxTime) {
-        // 轻点也算跳一下，短跳
+      // 轻点 = 跳一下（松手会砍上升速度，所以是小跳）
+      if (moved < cfg.input.tapMaxMove && dt < cfg.input.tapMaxTime) {
         this.input.jumpPressed = true;
       }
     } else if (this.state === STATE.PAUSED || this.state === STATE.RESULT) {
@@ -266,9 +294,11 @@ class Game {
   /** 窗口尺寸变了（横竖屏切换、分屏、折叠屏展开）要重新算布局。 */
   onResize() {
     this.setupLayout();
-    this.scene.layout = this.layout;
+    this.perspective.setLayout(this.layout);
+    this.road.setLayout(this.layout, this.perspective);
+    this.world.setLayout(this.layout, this.perspective);
     this.ui.setLayout(this.layout);
-    this.player.x = this.layout.width * cfg.design.playerXRatio;
+    this.fpv.setLayout(this.layout);
   }
 
   hitTest(list, x, y) {
@@ -360,12 +390,16 @@ class Game {
     if (this.state === STATE.PLAYING) {
       this.updatePlaying(dt);
     } else if (this.state === STATE.DYING) {
-      // 死亡后角色继续走物理（摔到地面），场景停住
-      this.player.update(dt, { jumpPressed: false, holding: false });
+      // 死亡后不再前进，角色继续落体，场景停住
+      this.player.frozen = true;
+      this.player.update(dt, { jumpPressed: false, holding: false, laneDelta: 0 });
       this.dyingTimer -= dt;
       if (this.dyingTimer <= 0) this.enterResult();
+    } else if (this.state === STATE.RESULT) {
+      this.resultTime += dt;
     }
     this.input.jumpPressed = false;
+    this.input.laneDelta = 0;
   }
 
   updatePlaying(dt) {
@@ -403,15 +437,14 @@ class Game {
       audio.playVoice('assets/audio/tts_test.mp3');
     }
 
-    // 场景推进
-    this.scene.stunScale = this.player.stun > 0 ? cfg.speed.hitStunScale : 1;
-    this.scene.update(dt);
-
-    // 角色
+    // 玩家（前进 + 变道 + 跳跃）
     this.player.update(dt, this.input);
 
+    // 世界推进 + 生成
+    this.world.update(dt, this.player.z, this.player.speed, this.runTime);
+
     // 碰撞
-    const events = this.scene.checkCollisions(this.player.rect());
+    const events = this.world.checkCollisions(this.player);
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
       if (ev.type === 'coin') {
@@ -434,21 +467,17 @@ class Game {
     if (this.lives <= 0) {
       this.state = STATE.DYING;
       this.dyingTimer = 0.85;
-      this.player.stun = 999;   // 定格在踉跄姿势
-      this.player.state = 'hit';
       audio.stopAll();
       return;
     }
-    // 还有命：击退 + 短暂无敌 + 短暂硬直
-    this.player.invuln = cfg.player.invulnerable;
-    this.player.stun = cfg.speed.hitStunTime;
-    this.player.vy = -260;      // 被打得跳一下，有反馈
-    this.player.y = Math.min(this.player.y, cfg.design.groundY);
+    // 还有命：短暂无敌 + 减速硬直
+    this.player.hit();
   }
 
   /** 进入结算。 */
   enterResult() {
     this.state = STATE.RESULT;
+    this.resultTime = 0;
     const score = this.currentScore();
     this.isRecord = storage.submitScore(score);
     this.best = storage.loadBest();
@@ -458,12 +487,12 @@ class Game {
 
   /** 当前分数 = 距离分 + 金币 + 泡面。 */
   currentScore() {
-    const meters = this.scene.cameraX / cfg.score.unitsPerMeter;
-    return Math.floor(meters) + this.coins * cfg.score.perCoin + this.bonus * cfg.score.perBonus;
+    return Math.floor(this.player.z) * cfg.score.perMeter +
+      this.coins * cfg.score.perCoin + this.bonus * cfg.score.perBonus;
   }
 
   currentDistance() {
-    return Math.floor(this.scene.cameraX / cfg.score.unitsPerMeter);
+    return Math.floor(this.player.z);
   }
 
   // ------------------------------------------------------------------
@@ -480,8 +509,13 @@ class Game {
       return;
     }
 
-    this.scene.draw(ctx);
-    this.player.draw(ctx);
+    // 顺序：背景 → 实体 → 雾 → 第一视角前景 → HUD
+    // 摄像机高度跟着跳跃高度走：跳起来时路面在屏幕上会下沉，反馈很直接
+    this.perspective.setCameraHeight(cfg.perspective.cameraHeight + this.player.y);
+    this.road.drawBack(ctx, this.player.x, this.player.z);
+    this.world.draw(ctx, this.player.x, this.player.z);
+    this.road.drawFog(ctx);
+    this.fpv.draw(ctx, this.player);
 
     // HUD
     this.buttons = this.ui.drawHUD(ctx, {
@@ -489,6 +523,7 @@ class Game {
       coins: this.coins,
       lives: this.lives,
       maxLives: cfg.player.lives,
+      speed: this.player.speed,
     });
 
     if (this.state === STATE.PLAYING) {
@@ -507,6 +542,7 @@ class Game {
         best: this.best || this.currentScore(),
         isRecord: this.isRecord,
         showAd: cfg.ad.doubleCoin && ad.isAvailable() && !this.adRewardUsed,
+        t: this.resultTime,
       });
     }
   }

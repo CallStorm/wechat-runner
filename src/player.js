@@ -1,148 +1,169 @@
 /**
- * 玩家角色：重力积分 + 跳跃手感 + 动画状态机。
+ * 玩家：第一视角下的状态机。
  *
- * 手感是这个项目的核心，这里做了四件事：
- *   1) 重力积分（半隐式欧拉），速度上限防止穿透地面；
- *   2) 可变跳跃高度：按住时上升段重力打折，松手时砍掉一部分上升速度，
- *      于是「轻点 = 小跳、按住 = 大跳」，符合直觉；
- *   3) 宽容度：土狼时间（离开地面后还能跳）+ 跳跃缓冲（落地前按跳算数），
- *      消掉「我明明按了但没跳起来」的挫败感；
- *   4) 判定框远小于贴图（见 collision.js）。
+ * 第一视角看不到角色，所以这里管的是「摄像机 + 车」：
+ *   z   前进到哪了（米）—— 同时也是里程和分数的来源
+ *   x   横向位置（米）—— 变道时在三条道之间插值
+ *   y   车轮离地高度（米）—— 跳跃
+ *
+ * 手感三件套（跟横版版一致，但单位换成米）：
+ *   1) 重力积分；
+ *   2) 可变跳跃高度：按住时上升段重力打折，松手时砍掉一部分上升速度；
+ *   3) 宽容度：土狼时间 + 跳跃缓冲。
  */
 
-const assets = require('./assets');
-const collision = require('./collision');
+const cfg = require('./config');
 
 class Player {
-  constructor(cfg) {
-    this.cfg = cfg;
-    this.reset(0, cfg.design.groundY);
+  constructor() {
+    this.reset();
   }
 
-  reset(x, groundY) {
-    this.x = x;                 // 屏幕横坐标（固定）
-    this.groundY = groundY;
-    this.y = groundY;           // 脚底 y
+  reset() {
+    this.z = 0;
+    this.lane = 1;          // 初始在中间道
+    this.x = cfg.lanes.x[1];
+    this.laneFrom = this.x;
+    this.laneTo = this.x;
+    this.laneT = 1;
+
+    this.y = 0;             // 脚底高度
     this.vy = 0;
     this.onGround = true;
-    this.airTime = 0;           // 离地时间（土狼时间用）
-    this.jumpBuffer = 0;        // 跳跃缓存剩余时间
-    this.holding = false;       // 手指是否还按着
+    this.airTime = 0;
+    this.jumpBuffer = 0;
+    this.holding = false;
     this.prevHolding = false;
-    this.animTime = 0;
-    this.state = 'run';         // run | air | hit
-    this.stun = 0;              // 被撞后的硬直时间
-    this.invuln = 0;            // 无敌时间
-    this.blink = 0;             // 无敌闪烁的计时器
-  }
 
-  /** 贴图绘制尺寸（等比缩放到 config 里指定的高度）。 */
-  get drawSize() {
-    const h = this.cfg.design.playerHeight;
-    const img = assets.get('run0');
-    const aspect = img ? img.width / img.height : 187 / 211;
-    return { w: Math.round(h * aspect), h: h };
-  }
-
-  /** 角色在屏幕上的矩形（用于判定和绘制）。 */
-  rect() {
-    const s = this.drawSize;
-    return { x: this.x - s.w / 2, y: this.y - s.h, w: s.w, h: s.h };
+    this.speed = cfg.speed.start;
+    this.runTime = 0;
+    this.stun = 0;          // 撞到后的硬直
+    this.invuln = 0;        // 无敌时间
+    this.frozen = false;    // 死亡后冻结前进
+    this.bob = 0;           // 车身的颠簸相位（前景用）
+    this.speedK = 0;        // 0~1 的速度进度（前景用）
   }
 
   /**
    * @param {number} dt 秒
-   * @param {{jumpPressed:boolean, holding:boolean}} input
+   * @param {object} input {jumpPressed, holding, laneDelta}
    */
   update(dt, input) {
-    const p = this.cfg.physics;
+    this.updateSpeed(dt);
+    this.updateLane(dt, input);
+    this.updateJump(dt, input);
+    this.bob += dt * (2.6 + this.speedK * 5.5);
+    if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
+  }
 
-    this.animTime += dt;
-    if (this.stun > 0) this.stun = Math.max(0, this.stun - dt);
-    if (this.invuln > 0) {
-      this.invuln = Math.max(0, this.invuln - dt);
-      this.blink += dt;
+  updateSpeed(dt) {
+    const s = cfg.speed;
+    // 死亡后冻结：场景停住，但角色还要继续落体
+    if (this.frozen) {
+      this.speed = 0;
+      return;
     }
+    this.runTime += dt;
+    // 速度按 1-e^(-t/τ) 逼近上限，前期慢、后期稳，不会突然窜起来
+    const k = 1 - Math.exp(-this.runTime / s.rampTime);
+    this.speedK = k;
+    let speed = s.start + (s.max - s.start) * k;
+    if (this.stun > 0) {
+      this.stun = Math.max(0, this.stun - dt);
+      speed *= s.hitStunScale;     // 撞到后先减速，给玩家反应时间
+    }
+    this.speed = speed;
+    this.z += speed * dt;
+  }
 
-    // ---- 跳跃请求：按下的一刻记进缓冲，落地时兑现 ----
+  updateLane(dt, input) {
+    if (input.laneDelta) {
+      const next = Math.max(0, Math.min(cfg.lanes.x.length - 1, this.lane + input.laneDelta));
+      if (next !== this.lane) {
+        this.lane = next;
+        this.laneFrom = this.x;
+        this.laneTo = cfg.lanes.x[next];
+        this.laneT = 0;
+      }
+    }
+    if (this.laneT < 1) {
+      this.laneT = Math.min(1, this.laneT + dt / cfg.lanes.changeTime);
+      // 缓出：起步快、收尾稳，看起来像真的「拐」过去
+      const k = 1 - Math.pow(1 - this.laneT, 2);
+      this.x = this.laneFrom + (this.laneTo - this.laneFrom) * k;
+    } else {
+      this.x = this.laneTo;
+    }
+  }
+
+  updateJump(dt, input) {
+    const p = cfg.physics;
+
     if (input.jumpPressed) this.jumpBuffer = p.jumpBuffer;
     else this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
 
     this.prevHolding = this.holding;
     this.holding = !!input.holding;
 
-    // 松手时砍上升速度 —— 轻点小跳的关键
-    if (this.prevHolding && !this.holding && this.vy < 0) {
+    // 松手砍上升速度 —— 轻点是小跳的关键
+    // 注意约定：y 是「离地高度」，向上为正，所以上升时 vy > 0
+    if (this.prevHolding && !this.holding && this.vy > 0) {
       this.vy *= p.jumpCut;
     }
 
-    // ---- 起跳判定：地面或土狼时间内 ----
+    // 起跳判定：地面或土狼时间内
     const canJump = this.onGround || this.airTime <= p.coyoteTime;
     if (this.jumpBuffer > 0 && canJump && this.stun <= 0) {
-      this.vy = -p.jumpVelocity;
-      // 起跳的瞬间手指已经松开（比如落地前提前松手），那就是个小跳
+      this.vy = p.jumpVelocity;
+      // 起跳瞬间手指已经松开（落地前提前松手）= 小跳
       if (!this.holding) this.vy *= p.jumpCut;
       this.onGround = false;
       this.airTime = 0;
       this.jumpBuffer = 0;
-      this.state = 'air';
     }
 
-    // ---- 重力积分 ----
     let g = p.gravity;
     // 按住不放且还在上升 -> 重力打折，跳得更高
-    if (this.holding && this.vy < 0) g *= p.holdGravityScale;
-    this.vy += g * dt;
-    if (this.vy > p.maxFallSpeed) this.vy = p.maxFallSpeed;
-    this.y += this.vy * dt;
+    if (this.holding && this.vy > 0) g *= p.holdGravityScale;
+    this.vy -= g * dt;
+    if (this.vy < -p.maxFallSpeed) this.vy = -p.maxFallSpeed;
 
-    // ---- 落地 ----
-    if (this.y >= this.groundY) {
-      this.y = this.groundY;
-      if (!this.onGround) {
+    // 站在地上时重力不应该把人压进地里：只有离开地面才积分高度
+    if (this.onGround && this.vy <= 0) {
+      this.vy = 0;
+      this.y = 0;
+    } else {
+      this.y += this.vy * dt;
+      if (this.y <= 0) {
+        this.y = 0;
+        this.vy = 0;
         this.onGround = true;
         this.airTime = 0;
+      } else {
+        this.onGround = false;
+        this.airTime += dt;
       }
-      this.vy = 0;
-      if (this.stun <= 0) this.state = 'run';
-    } else {
-      this.onGround = false;
-      this.airTime += dt;
-      if (this.stun <= 0) this.state = 'air';
     }
-
-    // 被撞后硬直期间固定用踉跄贴图
-    if (this.stun > 0) this.state = 'hit';
   }
 
-  /** 是否处于无敌（撞到东西不算数）。 */
+  /** 被撞到：扣血 + 短暂无敌 + 减速硬直。 */
+  hit() {
+    this.invuln = cfg.player.invulnerable;
+    this.stun = cfg.speed.hitStunTime;
+    // 撞到时小幅弹起，给一点「被顶了一下」的反馈
+    if (this.y <= 0.001) {
+      this.vy = 1.6;
+      this.onGround = false;
+    }
+  }
+
   get isInvulnerable() {
     return this.invuln > 0;
   }
 
-  /** 画角色。 */
-  draw(ctx) {
-    const s = this.drawSize;
-    let key = 'run0';
-    if (this.state === 'hit') {
-      key = this.cfg.player.hitSprite;
-    } else if (this.state === 'air') {
-      key = this.cfg.player.airSprite;
-    } else {
-      // 跑步动画：12fps，按时间推进而不是按帧计数，
-      // 这样掉帧时动画速度不会变慢（按帧计数在低帧率设备上会变慢）
-      const idx = Math.floor(this.animTime * this.cfg.player.runFps) % 4;
-      key = 'run' + idx;
-    }
-    const img = assets.get(key);
-    if (!img) return;
-
-    // 无敌期间闪烁，提示玩家「现在撞不死」
-    if (this.invuln > 0 && Math.floor(this.blink * 12) % 2 === 0) return;
-
-    const dx = this.x - s.w / 2;
-    const dy = this.y - s.h;
-    ctx.drawImage(img, dx, dy, s.w, s.h);
+  /** 里程（米）。 */
+  get distance() {
+    return this.z;
   }
 }
 

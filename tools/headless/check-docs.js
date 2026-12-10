@@ -7,10 +7,14 @@
  *   PR #2 修掉了那一次的实例；这个脚本 + CI 步骤把「文档会悄悄失真」这件事堵住：
  *   谁改了物理参数又忘了更新文档，CI 直接红。
  *
+ * 数字全部来自 tools/headless/measure.js（走真实手势路径的实测），
+ * 这个脚本不自己算 —— 免得又出现「两套算法各算各的」。
+ *
  * 比对规则：
- *   - 高度是整数，跟实测四舍五入后的整数比；
- *   - 百分比是四舍五入到 0.1% 的，两边都取整到 0.1% 再比（不用浮点直接比）；
- *   - 停留时间保留 3 位小数，两边都取整到 0.001 再比。
+ *   - 长度（米）取整到 0.01 米再比；
+ *   - 时间（秒）取整到 0.01 秒再比；
+ *   - 时机余量（毫秒）取整到 1 毫秒再比；
+ *   - 「能过的障碍」按集合比（顺序无所谓）。
  *
  * 用法：node tools/headless/check-docs.js
  */
@@ -57,57 +61,58 @@ function findTable(md, needle) {
   return null;
 }
 
-/** 表头/行首里的档位名字 -> 档位 key（'tap' / '1' / '3' / 'max' ...）。 */
-function jumpKey(label) {
-  if (label.indexOf('极快') >= 0) return 'tap';
+/** 档位名字 -> 档位 key（'tap' / '6' / '12' / 'max'）。 */
+function tierKey(label) {
+  if (label.indexOf('轻点') >= 0) return 'tap';
   if (label.indexOf('满按') >= 0) return 'max';
-  const m = /(\d+)\s*帧/.exec(label);
-  if (m) return m[1];
+  if (label.indexOf('短按') >= 0) return '6';
+  if (label.indexOf('中按') >= 0) return '12';
   return null;
 }
 
 function num(text) {
-  const v = parseFloat(text);
+  const v = parseFloat(String(text).replace(/[^\d.\-]/g, ''));
   return isNaN(v) ? null : v;
 }
 
-/** 整数比较（文档写整数，实测四舍五入）。 */
-function checkInt(where, label, docText, measured) {
+/** 数值比较：两边都按 digits 位小数取整再比（不用浮点直接比）。 */
+function checkNum(where, label, docText, measured, digits, unit) {
   const doc = num(docText);
   if (doc === null) {
     problems.push(where + '：' + label + ' 的数字读不出来（文档写的是「' + docText + '」）');
     return;
   }
-  if (Math.round(doc) !== Math.round(measured)) {
-    problems.push(where + '：' + label + ' 文档写 ' + Math.round(doc) +
-      '，实测 ' + Math.round(measured));
+  const f = Math.pow(10, digits);
+  if (Math.round(doc * f) !== Math.round(measured * f)) {
+    problems.push(where + '：' + label + ' 文档写 ' + doc + (unit || '') +
+      '，实测 ' + (Math.round(measured * f) / f) + (unit || ''));
   }
 }
 
-/** 百分比比较：两边都取整到 0.1% 再比。 */
-function checkPct(where, label, docText, measured) {
-  const doc = num(String(docText).replace('%', ''));
-  if (doc === null) {
-    problems.push(where + '：' + label + ' 的百分比读不出来（文档写的是「' + docText + '」）');
-    return;
-  }
-  if (Math.round(doc * 10) !== Math.round(measured * 10)) {
-    problems.push(where + '：' + label + ' 文档写 ' + docText + '，实测 ' +
-      (Math.round(measured * 10) / 10) + '%');
+/** 集合比较：文档里用「、」分隔的障碍名。 */
+function checkSet(where, label, docText, measuredSet) {
+  const doc = String(docText).split('、').map(function (s) { return s.trim(); })
+    .filter(function (s) { return s.length > 0 && s !== '——' && s !== '-' && s !== '无'; });
+  const got = measuredSet.slice().sort();
+  const want = doc.slice().sort();
+  if (got.join('、') !== want.join('、')) {
+    problems.push(where + '：' + label + ' 文档写「' + doc.join('、') +
+      '」，实测「' + got.join('、') + '」');
   }
 }
 
-/** 秒数比较：两边都取整到 0.001 再比。 */
-function checkSec(where, label, docText, measured) {
-  const doc = num(String(docText).replace('秒', ''));
-  if (doc === null) {
-    problems.push(where + '：' + label + ' 的秒数读不出来（文档写的是「' + docText + '」）');
-    return;
+/** 在正文里找「某个短语后面的数字」。 */
+function numberAfter(md, phrase, digits, unit) {
+  const lines = md.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const idx = lines[i].indexOf(phrase);
+    if (idx < 0) continue;
+    const m = /([\d.]+)\s*(秒|米|毫秒)?/.exec(lines[i].slice(idx + phrase.length));
+    if (!m) continue;
+    const v = parseFloat(m[1]);
+    return { value: v, unit: m[2] || unit || '', line: i + 1 };
   }
-  if (Math.round(doc * 1000) !== Math.round(measured * 1000)) {
-    problems.push(where + '：' + label + ' 文档写 ' + doc + ' 秒，实测 ' +
-      Math.round(measured * 1000) / 1000 + ' 秒');
-  }
+  return null;
 }
 
 // ------------------------------------------------------------------
@@ -116,26 +121,28 @@ function checkSec(where, label, docText, measured) {
 
 function checkGameplayJumpTable(md, m) {
   const where = 'docs/GAMEPLAY.md 跳高表';
-  const table = findTable(md, '峰值高度');
+  const table = findTable(md, '按住时长');
   if (!table) {
-    problems.push(where + '：没找到表（表头里应该有「峰值高度」）');
+    problems.push(where + '：没找到表（表头里应该有「按住时长」）');
     return;
   }
-  const hIdx = table.header.indexOf('峰值高度');
-  const pIdx = table.header.indexOf('占屏高');
-  if (hIdx < 0 || pIdx < 0) {
-    problems.push(where + '：表头缺「峰值高度」或「占屏高」列');
+  const hIdx = table.header.indexOf('跳跃高度');
+  const aIdx = table.header.indexOf('滞空');
+  const cIdx = table.header.indexOf('能过的障碍');
+  if (hIdx < 0 || aIdx < 0 || cIdx < 0) {
+    problems.push(where + '：表头缺「跳跃高度」/「滞空」/「能过的障碍」列');
     return;
   }
   table.rows.forEach(function (row) {
-    const key = jumpKey(row[0]);
+    const key = tierKey(row[0]);
     if (!key || !m.byKey[key]) {
       problems.push(where + '：看不懂这一行「' + row[0] + '」对应的档位');
       return;
     }
-    const j = m.byKey[key];
-    checkInt(where, row[0] + ' 的峰值高度', row[hIdx], j.peak);
-    checkPct(where, row[0] + ' 的占屏高', row[pIdx], j.pct);
+    const t = m.byKey[key];
+    checkNum(where, row[0] + ' 的跳跃高度', row[hIdx], t.peak, 2, ' 米');
+    checkNum(where, row[0] + ' 的滞空时间', row[aIdx], t.airTime, 2, ' 秒');
+    checkSet(where, row[0] + ' 能过的障碍', row[cIdx], t.clears);
     checked.push(where + ' / ' + row[0]);
   });
 }
@@ -146,26 +153,26 @@ function checkGameplayJumpTable(md, m) {
 
 function checkGameplayObstacleTable(md, m) {
   const where = 'docs/GAMEPLAY.md 障碍表';
-  const table = findTable(md, '需抬起');
+  const table = findTable(md, '碰撞高');
   if (!table) {
-    problems.push(where + '：没找到表（表头里应该有「需抬起」）');
+    problems.push(where + '：没找到表（表头里应该有「碰撞高」）');
     return;
   }
-  const hIdx = table.header.indexOf('绘制高');
-  const lIdx = table.header.indexOf('需抬起');
-  const tIdx = table.header.indexOf('判定框顶比地面高');
-  if (hIdx < 0 || lIdx < 0 || tIdx < 0) {
-    problems.push(where + '：表头缺「绘制高」/「需抬起」/「判定框顶比地面高」列');
+  const vIdx = table.header.indexOf('视觉高');
+  const hIdx = table.header.indexOf('碰撞高');
+  const wIdx = table.header.indexOf('半宽');
+  if (vIdx < 0 || hIdx < 0 || wIdx < 0) {
+    problems.push(where + '：表头缺「视觉高」/「碰撞高」/「半宽」列');
     return;
   }
-  // 后面几列是「各档跳高下够不够高」，按表头里的档位名字对上
-  const jumpCols = [];
+  // 后面几列是「各档能不能过」，按表头里的档位名字对上
+  const tierCols = [];
   for (let i = 0; i < table.header.length; i++) {
-    const key = jumpKey(table.header[i]);
-    if (key && m.byKey[key]) jumpCols.push({ idx: i, key: key });
+    const key = tierKey(table.header[i]);
+    if (key && m.byKey[key]) tierCols.push({ idx: i, key: key });
   }
-  if (!jumpCols.length) {
-    problems.push(where + '：表头里没有「极快 / N 帧 / 满按」这些档位列');
+  if (!tierCols.length) {
+    problems.push(where + '：表头里没有「轻点 / 短按 / 中按 / 满按」这些档位列');
     return;
   }
 
@@ -176,10 +183,10 @@ function checkGameplayObstacleTable(md, m) {
       problems.push(where + '：不认识这个障碍「' + name + '」');
       return;
     }
-    checkInt(where, name + ' 的绘制高', row[hIdx], o.drawHeight);
-    checkInt(where, name + ' 的需抬起', row[lIdx], o.liftNeeded);
-    checkInt(where, name + ' 的判定框顶比地面高', row[tIdx], o.boxTop);
-    jumpCols.forEach(function (c) {
+    checkNum(where, name + ' 的视觉高', row[vIdx], o.vh, 2, ' 米');
+    checkNum(where, name + ' 的碰撞高', row[hIdx], o.h, 2, ' 米');
+    checkNum(where, name + ' 的碰撞半宽', row[wIdx], o.hw, 2, ' 米');
+    tierCols.forEach(function (c) {
       const cell = row[c.idx];
       const want = o.clear[c.key] ? '过' : 'x';
       if (cell !== want) {
@@ -192,98 +199,122 @@ function checkGameplayObstacleTable(md, m) {
 }
 
 // ------------------------------------------------------------------
-// 3) README.md 里那行跳高数字
+// 3) docs/GAMEPLAY.md 的时机余量表
+// ------------------------------------------------------------------
+
+function checkGameplayMarginTable(md, m) {
+  const where = 'docs/GAMEPLAY.md 时机余量表';
+  const table = findTable(md, '时机余量');
+  if (!table) {
+    problems.push(where + '：没找到表（表头里应该有「时机余量」）');
+    return;
+  }
+  const tierCols = [];
+  for (let i = 0; i < table.header.length; i++) {
+    const key = tierKey(table.header[i]);
+    if (key && m.byKey[key]) tierCols.push({ idx: i, key: key });
+  }
+  if (!tierCols.length) {
+    problems.push(where + '：表头里没有「轻点 / 短按 / 中按 / 满按」这些档位列');
+    return;
+  }
+  table.rows.forEach(function (row) {
+    const name = row[0];
+    const o = m.obstacles.filter(function (x) { return x.name === name; })[0];
+    if (!o) {
+      problems.push(where + '：不认识这个障碍「' + name + '」');
+      return;
+    }
+    tierCols.forEach(function (c) {
+      const cell = row[c.idx];
+      if (!o.clear[c.key]) {
+        if (cell !== '-') {
+          problems.push(where + '：' + name + ' 在「' + table.header[c.idx] +
+            '」这一列实测跳不过，文档却写了「' + cell + '」');
+        }
+        return;
+      }
+      const doc = parseFloat(cell);
+      const measured = Math.round(o.margin[c.key] * 1000);
+      if (isNaN(doc) || Math.round(doc) !== measured) {
+        problems.push(where + '：' + name + ' 在「' + table.header[c.idx] +
+          '」这一列文档写「' + cell + '」毫秒，实测 ' + measured + ' 毫秒');
+      }
+    });
+    checked.push(where + ' / ' + name);
+  });
+}
+
+// ------------------------------------------------------------------
+// 4) README.md 里那行跳高数字
 // ------------------------------------------------------------------
 
 function checkReadme(md, m) {
   const where = 'README.md 跳高';
 
-  const line = md.split('\n').filter(function (l) { return l.indexOf('极快 tap') >= 0; })[0];
+  const line = md.split('\n').filter(function (l) {
+    return l.indexOf('米') >= 0 && l.indexOf('跳') >= 0 && l.indexOf('实测') >= 0;
+  })[0];
   if (!line) {
-    problems.push(where + '：没找到「极快 tap」那一行');
+    problems.push(where + '：没找到那条写跳高数字的行');
     return;
   }
 
-  const tapM = /极快\s*tap[^跳]*跳\s*([\d.]+)\s*单位（屏高\s*([\d.]+)%）/.exec(line);
-  if (!tapM) {
-    problems.push(where + '：没找到「极快 tap … 跳 N 单位（屏高 X%）」这句话');
-  } else {
-    checkInt(where, '极快 tap 的高度', tapM[1], m.byKey.tap.peak);
-    checkPct(where, '极快 tap 的占屏高', tapM[2], m.byKey.tap.pct);
-    checked.push(where + ' / 极快 tap');
-  }
-
-  // 「按住 1 帧 53、2 帧 69、…」这一串
-  const seg = line.indexOf('按住') >= 0 ? line.slice(line.indexOf('按住')) : '';
-  const holds = [];
-  const holdRe = /(\d+)\s*帧\s*([\d.]+)/g;
+  const re = /(轻点|短按|中按|满按)[^米]*?([\d.]+)\s*米/g;
   let mm;
-  while ((mm = holdRe.exec(seg))) holds.push({ hold: mm[1], height: mm[2] });
-  if (!holds.length) {
-    problems.push(where + '：没找到「按住 N 帧 M」这些数字');
+  let found = 0;
+  while ((mm = re.exec(line))) {
+    const key = tierKey(mm[1]);
+    if (!key || !m.byKey[key]) continue;
+    found++;
+    checkNum(where, mm[1] + ' 的高度', mm[2], m.byKey[key].peak, 2, ' 米');
+    checked.push(where + ' / ' + mm[1]);
   }
-  holds.forEach(function (h) {
-    if (!m.byKey[h.hold]) {
-      problems.push(where + '：不认识的档位「按住 ' + h.hold + ' 帧」');
-      return;
-    }
-    checkInt(where, '按住 ' + h.hold + ' 帧的高度', h.height, m.byKey[h.hold].peak);
-    checked.push(where + ' / 按住 ' + h.hold + ' 帧');
-  });
-
-  // 百分比列表：第二组「（屏高 7.4% / 9.6% / …）」对应按住各档
-  const groups = line.match(/（屏高\s*([^）]+)）/g) || [];
-  if (groups.length < 2) {
-    problems.push(where + '：没找到按住各档的屏高百分比列表');
-    return;
+  if (!found) {
+    problems.push(where + '：这一行里没解析出「轻点/短按/中按/满按」的高度数字');
   }
-  const pcts = (groups[1].match(/([\d.]+)%/g) || []).map(function (s) {
-    return parseFloat(s);
-  });
-  if (pcts.length !== holds.length) {
-    problems.push(where + '：屏高百分比有 ' + pcts.length + ' 个，按住档位有 ' +
-      holds.length + ' 个，对不上');
-    return;
-  }
-  holds.forEach(function (h, i) {
-    if (!m.byKey[h.hold]) return;
-    checkPct(where, '按住 ' + h.hold + ' 帧的占屏高', pcts[i], m.byKey[h.hold].pct);
-  });
 }
 
 // ------------------------------------------------------------------
-// 4) docs/GAMEPLAY.md 里出租车那几条时间数字（散在正文里）
+// 5) docs/GAMEPLAY.md 正文里的关键数字
 // ------------------------------------------------------------------
 
-function checkGameplayTaxiProse(md, m) {
-  const where = 'docs/GAMEPLAY.md 出租车时间';
-
-  // 三条「在 84 以上停留 X 秒」：按 3 帧 / 6 帧 / 满跳的顺序
-  const stays = md.match(/停留\s*\*\*([\d.]+)\s*秒\*\*/g) || [];
-  const wantStays = [m.taxi.timeAbove['3'], m.taxi.timeAbove['6'], m.taxi.timeAbove.max];
-  if (stays.length < 3) {
-    problems.push(where + '：正文里应该有三处「停留 **X 秒**」（3 帧 / 6 帧 / 满跳），' +
-      '现在找到 ' + stays.length + ' 处');
+function checkGameplayProse(md, m) {
+  // 满按滞空
+  const air = numberAfter(md, '满按滞空', 2, ' 秒');
+  if (!air) {
+    problems.push('docs/GAMEPLAY.md 滞空：没找到「满按滞空 … 秒」');
   } else {
-    ['3 帧', '6 帧', '满跳'].forEach(function (label, i) {
-      const docText = stays[i].match(/([\d.]+)\s*秒/)[1];
-      checkSec(where, label + ' 在判定框顶之上的停留', docText, wantStays[i]);
-    });
+    checkNum('docs/GAMEPLAY.md 滞空', '满按滞空', air.value, m.maxJump.airTime, 2, ' 秒');
+    checked.push('docs/GAMEPLAY.md 滞空');
   }
 
-  // 横向通过需要的时间：起步速度 / 最高速度
-  const needM = /横向通过出租车需要\s*\*\*([\d.]+)\s*秒\*\*/.exec(md);
-  if (!needM) {
-    problems.push(where + '：没找到「横向通过出租车需要 **X 秒**」');
+  // 满按高度
+  const peak = numberAfter(md, '满按高度', 2, ' 米');
+  if (!peak) {
+    problems.push('docs/GAMEPLAY.md 高度：没找到「满按高度 … 米」');
   } else {
-    checkSec(where, '起步速度（' + 420 + '）横向通过需要', needM[1],
-      m.taxi.passTimes[420]);
+    checkNum('docs/GAMEPLAY.md 高度', '满按高度', peak.value, m.maxJump.height, 2, ' 米');
+    checked.push('docs/GAMEPLAY.md 高度');
   }
-  const fastM = /高速段（900）只要\s*\*\*([\d.]+)\s*秒\*\*/.exec(md);
-  if (!fastM) {
-    problems.push(where + '：没找到「高速段（900）只要 **X 秒**」');
+
+  // 最小障碍间隔
+  const gap = numberAfter(md, '最小障碍间隔', 2, ' 秒');
+  if (!gap) {
+    problems.push('docs/GAMEPLAY.md 间隔：没找到「最小障碍间隔 … 秒」');
   } else {
-    checkSec(where, '最高速度（900）横向通过需要', fastM[1], m.taxi.passTimes[900]);
+    const cfg = require(path.join(ROOT, 'src', 'config'));
+    checkNum('docs/GAMEPLAY.md 间隔', '最小障碍间隔', gap.value, cfg.difficulty.gapTimeMin, 2, ' 秒');
+    checked.push('docs/GAMEPLAY.md 间隔');
+  }
+
+  // 穿过判定窗口需要的时间
+  const pass = numberAfter(md, '穿过判定窗口需要', 3, ' 秒');
+  if (!pass) {
+    problems.push('docs/GAMEPLAY.md 判定窗口：没找到「穿过判定窗口需要 … 秒」');
+  } else {
+    checkNum('docs/GAMEPLAY.md 判定窗口', '穿过判定窗口需要', pass.value, m.passTime.worst, 3, ' 秒');
+    checked.push('docs/GAMEPLAY.md 判定窗口');
   }
 }
 
@@ -299,8 +330,9 @@ function main() {
 
   checkGameplayJumpTable(gameplay, m);
   checkGameplayObstacleTable(gameplay, m);
+  checkGameplayMarginTable(gameplay, m);
+  checkGameplayProse(gameplay, m);
   checkReadme(readme, m);
-  checkGameplayTaxiProse(gameplay, m);
 
   // 脚本自己的自查也跑一遍（实测值跟 config.js 的派生关系对不对得上）
   measure.selfCheck(m).forEach(function (p) {
@@ -308,8 +340,9 @@ function main() {
   });
 
   console.log('=== 文档数字校验（实测 vs 文档）===');
-  console.log('角色绘制尺寸：' + m.player.drawWidth + '×' + m.player.drawHeight +
-    '，满跳 ' + m.maxJump.height + ' 单位（屏高 ' + m.byKey.max.pctText + '）');
+  console.log('满按跳跃高度 ' + m.maxJump.height.toFixed(2) + ' 米，滞空 ' +
+    m.maxJump.airTime.toFixed(2) + ' 秒，能过：' +
+    (m.jumpables.map(function (o) { return o.name; }).join('、') || '（无）'));
 
   if (problems.length) {
     console.error('\n发现 ' + problems.length + ' 处对不上：');
@@ -319,8 +352,8 @@ function main() {
     process.exit(1);
   }
 
-  console.log('校验了 ' + checked.length + ' 项：' +
-    'README 跳高数字、docs/GAMEPLAY.md 跳高表与障碍表、出租车时间数字 —— 全部一致。');
+  console.log('校验了 ' + checked.length + ' 项：README 跳高数字、docs/GAMEPLAY.md 的' +
+    '跳高表 / 障碍表 / 时机余量表、正文关键数字 —— 全部一致。');
 }
 
 if (require.main === module) main();

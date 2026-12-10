@@ -74,7 +74,7 @@ function fakeContext() {
   [
     'setTransform', 'clearRect', 'fillRect', 'strokeRect', 'drawImage',
     'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo',
-    'closePath', 'fill', 'stroke', 'arc', 'arcTo', 'save', 'restore',
+    'closePath', 'fill', 'stroke', 'arc', 'arcTo', 'ellipse', 'save', 'restore',
     'translate', 'rotate', 'scale', 'fillText', 'strokeText', 'clip',
     'setLineDash', 'drawImage',
   ].forEach(function (k) { ctx[k] = noop; });

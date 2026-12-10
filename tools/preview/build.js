@@ -141,23 +141,55 @@ const RUNTIME = `
   __MODULES__
   __require('game.js', './game.js');
 
-  // 截图辅助：?pause=1 打开暂停面板，?result=1 打开结算面板，?jump=1 起跳
+  // 截图辅助：
+  //   ?warp=20   先快进 20 秒游戏时间（截图时能看到远处的障碍和城市）
+  //   ?pause=1   打开暂停面板
+  //   ?result=1  打开结算面板
+  //   ?jump=1    起跳
+  //
+  // 注意：无头 Chrome 里 rAF 几乎不走，所以「快进」是手动调 game.update 做的。
+  // 跳跃也必须放进这个循环里，否则截图永远拍不到起跳的那一帧。
   try {
     var params = new URLSearchParams(location.search);
     setTimeout(function () {
       if (!window.__game) return;
+      var warp = Number(params.get('warp') || 0);
+      var wantJump = !!params.get('jump');
+      var r = canvasEl.getBoundingClientRect();
+      var jx = r.width * 0.3;
+      var jy0 = r.height * 0.7;
+      var jy1 = r.height * 0.4;
+
+      if (warp > 0) {
+        var total = warp * 60;
+        for (var i = 0; i < total; i++) {
+          if (wantJump && i === total - 22) {
+            fire(touchHandlers.start, jx, jy0);
+            fire(touchHandlers.move, jx, jy1);
+          }
+          window.__game.update(1 / 60);
+          // 截图用：不掉血、不结算
+          if (window.__game.lives < 3) window.__game.lives = 3;
+          if (window.__game.state === 'result' || window.__game.state === 'dying') {
+            window.__game.state = 'playing';
+            window.__game.player.frozen = false;
+            window.__game.lives = 3;
+          }
+        }
+        if (wantJump) fire(touchHandlers.end, jx, jy1);
+      } else if (wantJump) {
+        fire(touchHandlers.start, jx, jy0);
+        fire(touchHandlers.move, jx, jy1);
+        setTimeout(function () {
+          fire(touchHandlers.end, jx, jy1);
+        }, 400);
+      }
+
       if (params.get('pause')) window.__game.pause();
       if (params.get('result')) {
         window.__game.lives = 0;
         window.__game.state = 'dying';
         window.__game.dyingTimer = 0.05;
-      }
-      if (params.get('jump')) {
-        var r = canvasEl.getBoundingClientRect();
-        fire(touchHandlers.start, r.width * 0.3, r.height * 0.5);
-        setTimeout(function () {
-          fire(touchHandlers.end, r.width * 0.3, r.height * 0.5);
-        }, 600);
       }
     }, 800);
   } catch (e) {}
@@ -209,13 +241,13 @@ function findChrome() {
   return null;
 }
 
-function shot(outFile, width, height, budget) {
+function shot(outFile, width, height, budget, query) {
   const chrome = findChrome();
   if (!chrome) {
     console.error('没找到 Chrome/Edge，跳过截图');
     return false;
   }
-  const url = 'file:///' + OUT.replace(/\\/g, '/');
+  const url = 'file:///' + OUT.replace(/\\/g, '/') + (query ? '?' + query : '');
   const args = [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars',
     `--window-size=${width},${height}`,
@@ -235,6 +267,7 @@ if (require.main === module) {
     const w = Number(process.env.SHOT_W || 844);
     const h = Number(process.env.SHOT_H || 390);
     const budget = Number(process.env.SHOT_BUDGET || 4000);
-    shot(shotFile, w, h, budget);
+    const query = process.env.SHOT_QUERY || '';
+    shot(shotFile, w, h, budget, query);
   }
 }
