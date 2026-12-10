@@ -1,0 +1,313 @@
+{
+  "groups": [
+    {
+      "kind": "character_frames",
+      "prefix": "char_run",
+      "count": 4,
+      "items": [
+        {
+          "file": "char_run_0.png",
+          "px": [
+            230,
+            211
+          ],
+          "bytes": 28713
+        },
+        {
+          "file": "char_run_1.png",
+          "px": [
+            230,
+            211
+          ],
+          "bytes": 30686
+        },
+        {
+          "file": "char_run_2.png",
+          "px": [
+            230,
+            211
+          ],
+          "bytes": 29505
+        },
+        {
+          "file": "char_run_3.png",
+          "px": [
+            230,
+            211
+          ],
+          "bytes": 36674
+        }
+      ],
+      "total_bytes": 125578
+    },
+    {
+      "kind": "character_frames",
+      "prefix": "char_air",
+      "count": 2,
+      "items": [
+        {
+          "file": "char_air_0.png",
+          "px": [
+            230,
+            211
+          ],
+          "bytes": 36266
+        },
+        {
+          "file": "char_air_1.png",
+          "px": [
+            230,
+            211
+          ],
+          "bytes": 33098
+        }
+      ],
+      "total_bytes": 69364
+    },
+    {
+      "kind": "sheet",
+      "source": "props_0.png",
+      "prefix": "prop",
+      "expected": 6,
+      "count": 6,
+      "ok": true,
+      "items": [
+        {
+          "file": "prop_0.png",
+          "px": [
+            43,
+            176
+          ],
+          "bytes": 4140
+        },
+        {
+          "file": "prop_1.png",
+          "px": [
+            43,
+            176
+          ],
+          "bytes": 2293
+        },
+        {
+          "file": "prop_2.png",
+          "px": [
+            43,
+            176
+          ],
+          "bytes": 2498
+        },
+        {
+          "file": "prop_3.png",
+          "px": [
+            43,
+            176
+          ],
+          "bytes": 2406
+        },
+        {
+          "file": "prop_4.png",
+          "px": [
+            43,
+            176
+          ],
+          "bytes": 2514
+        },
+        {
+          "file": "prop_5.png",
+          "px": [
+            43,
+            176
+          ],
+          "bytes": 3061
+        }
+      ],
+      "total_bytes": 16912
+    },
+    {
+      "kind": "sheet",
+      "source": "obstacles_0.png",
+      "prefix": "obstacle",
+      "expected": 6,
+      "count": 6,
+      "ok": true,
+      "items": [
+        {
+          "file": "obstacle_0.png",
+          "px": [
+            48,
+            176
+          ],
+          "bytes": 3530
+        },
+        {
+          "file": "obstacle_1.png",
+          "px": [
+            48,
+            176
+          ],
+          "bytes": 2829
+        },
+        {
+          "file": "obstacle_2.png",
+          "px": [
+            48,
+            176
+          ],
+          "bytes": 2061
+        },
+        {
+          "file": "obstacle_3.png",
+          "px": [
+            48,
+            176
+          ],
+          "bytes": 2013
+        },
+        {
+          "file": "obstacle_4.png",
+          "px": [
+            48,
+            176
+          ],
+          "bytes": 2384
+        },
+        {
+          "file": "obstacle_5.png",
+          "px": [
+            48,
+            176
+          ],
+          "bytes": 2325
+        }
+      ],
+      "total_bytes": 15142
+    },
+    {
+      "kind": "sheet",
+      "source": "icons_0.png",
+      "prefix": "icon",
+      "expected": 8,
+      "count": 8,
+      "ok": true,
+      "items": [
+        {
+          "file": "icon_0.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 802
+        },
+        {
+          "file": "icon_1.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 915
+        },
+        {
+          "file": "icon_2.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 810
+        },
+        {
+          "file": "icon_3.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 984
+        },
+        {
+          "file": "icon_4.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 902
+        },
+        {
+          "file": "icon_5.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 800
+        },
+        {
+          "file": "icon_6.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 748
+        },
+        {
+          "file": "icon_7.png",
+          "px": [
+            14,
+            105
+          ],
+          "bytes": 957
+        }
+      ],
+      "total_bytes": 6918
+    },
+    {
+      "kind": "background",
+      "prefix": "bg",
+      "count": 3,
+      "items": [
+        {
+          "file": "bg_far.jpg",
+          "px": [
+            1024,
+            675
+          ],
+          "bytes": 71171
+        },
+        {
+          "file": "bg_mid.jpg",
+          "px": [
+            1024,
+            512
+          ],
+          "bytes": 77964
+        },
+        {
+          "file": "bg_road.jpg",
+          "px": [
+            1024,
+            308
+          ],
+          "bytes": 21426
+        }
+      ],
+      "total_bytes": 170561
+    }
+  ],
+  "totals": {
+    "image_bytes": 404475,
+    "audio_bytes": 21101,
+    "total_bytes": 425576,
+    "total_kb": 415.6,
+    "main_package_limit_kb": 4096,
+    "headroom_kb": 3680.4
+  },
+  "audio": [
+    {
+      "file": "coin1.mp3",
+      "wav_bytes": 31392,
+      "mp3_bytes": 2577
+    },
+    {
+      "file": "tts_test.mp3",
+      "wav_bytes": 151760,
+      "mp3_bytes": 18524
+    }
+  ]
+}
