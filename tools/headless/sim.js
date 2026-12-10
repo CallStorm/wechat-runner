@@ -9,125 +9,20 @@
  */
 
 const path = require('path');
-const fs = require('fs');
 
-const ROOT = path.resolve(__dirname, '..', '..');
-const assets = require(path.join(ROOT, 'src', 'assets'));
+const runtime = require('./runtime');
+const ROOT = runtime.ROOT;
+const SIZES = runtime.SIZES;
 
-// ------------------------------------------------------------------
-// 贴图真实尺寸：直接读 PNG 文件头
-//
-// 为什么不能写死：角色贴图被切图脚本从 230×211 换成 187×211 之后，
-// 判定框宽度跟着变（判定框是按绘制宽度算的），
-// 而这里还在按 230×211 造假图片 —— 无头测试测的手感跟真机完全不是一回事。
-// 所以这里运行时读 assets/img/ 下真实 PNG 的尺寸，
-// 以后再换素材测试自动跟着变。
-//
-// PNG 规范：8 字节签名 + 4 字节长度 + 4 字节 'IHDR' = 第 16 字节开始，
-// 接着 4 字节 width、4 字节 height，都是大端 uint32。不需要任何依赖。
-// ------------------------------------------------------------------
-function pngSize(file) {
-  const buf = fs.readFileSync(file);
-  if (buf.length < 24 || buf.toString('ascii', 12, 16) !== 'IHDR') return null;
-  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-}
-
-// jpg（背景）保持写死的尺寸：背景只影响绘制，不参与判定，
-// 而且这里只需要宽高比，误差无所谓。
-const JPEG_SIZES = {
-  bgFar: [1024, 675], bgMid: [1024, 512], bgRoad: [1024, 308],
-};
-
-const SIZES = {};
-Object.keys(assets.IMAGES).forEach(function (k) {
-  const rel = assets.IMAGES[k];
-  if (/\.png$/i.test(rel)) {
-    const s = pngSize(path.join(ROOT, rel));
-    if (!s) {
-      console.error('读不出 PNG 尺寸：' + rel);
-      process.exit(1);
-    }
-    SIZES[k] = [s.width, s.height];
-  } else {
-    SIZES[k] = JPEG_SIZES[k];
-  }
-});
-
-// ------------------------------------------------------------------
-// 假的 wx 运行时
-// ------------------------------------------------------------------
-function fakeContext() {
-  const noop = function () {};
-  const ctx = {
-    canvas: null,
-    font: '10px sans-serif',
-    fillStyle: '#000',
-    strokeStyle: '#000',
-    lineWidth: 1,
-    textAlign: 'left',
-    textBaseline: 'top',
-    globalAlpha: 1,
-  };
-  [
-    'setTransform', 'clearRect', 'fillRect', 'strokeRect', 'drawImage',
-    'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo',
-    'closePath', 'fill', 'stroke', 'arc', 'arcTo', 'save', 'restore',
-    'translate', 'rotate', 'scale', 'fillText', 'strokeText', 'clip',
-    'setLineDash', 'drawImage',
-  ].forEach(function (k) { ctx[k] = noop; });
-  ctx.measureText = function (s) { return { width: String(s).length * 12 }; };
-  ctx.createLinearGradient = function () {
-    return { addColorStop: noop };
-  };
-  return ctx;
-}
-
-function fakeImage(w, h) {
-  return { width: w, height: h, onload: null, onerror: null, src: '' };
-}
-
-const touchHandlers = {};
-const store = {};
-
-global.wx = {
-  getSystemInfoSync: function () {
-    return {
-      windowWidth: 844,
-      windowHeight: 390,
-      pixelRatio: 3,
-      safeArea: { top: 0, bottom: 390, left: 44, right: 800, width: 756, height: 390 },
-    };
-  },
-  createCanvas: function () {
-    const c = { width: 0, height: 0 };
-    c.getContext = function () { return c.__ctx || (c.__ctx = fakeContext()); };
-    return c;
-  },
-  createImage: function () { return fakeImage(SIZES.run0[0], SIZES.run0[1]); },
-  createInnerAudioContext: function () {
-    return {
-      src: '', volume: 1, obeyMuteSwitch: false,
-      play: function () {}, stop: function () {},
-      onError: function () {},
-    };
-  },
-  getStorageSync: function (k) { return store[k] === undefined ? '' : store[k]; },
-  setStorageSync: function (k, v) { store[k] = v; },
-  vibrateShort: function () {},
-  showToast: function (o) { console.log('  [toast]', o.title); },
-  onTouchStart: function (fn) { touchHandlers.start = fn; },
-  onTouchMove: function (fn) { touchHandlers.move = fn; },
-  onTouchEnd: function (fn) { touchHandlers.end = fn; },
-  onTouchCancel: function (fn) { touchHandlers.cancel = fn; },
-  onHide: function () {},
-  onShow: function () {},
-};
+// 假的 wx 运行时跟手感测量脚本共用（tools/headless/runtime.js）：
+// 贴图尺寸运行时读 assets/img/ 下真实 PNG 的 IHDR，两边必须一致。
+const { touchHandlers, store } = runtime.installFakeWx();
 
 // ------------------------------------------------------------------
 // 跑起来
 // ------------------------------------------------------------------
-const Game = require(path.join(__dirname, '..', '..', 'src', 'game'));
-const cfg = require(path.join(__dirname, '..', '..', 'src', 'config'));
+const Game = require(path.join(ROOT, 'src', 'game'));
+const cfg = require(path.join(ROOT, 'src', 'config'));
 
 const canvas = wx.createCanvas();
 const game = new Game(canvas);
@@ -135,9 +30,7 @@ const game = new Game(canvas);
 game.bindInput();
 
 // 让资源「加载」立刻完成：给所有 key 一个假图片（尺寸取真实切图结果）
-Object.keys(SIZES).forEach(function (k) {
-  assets.cache[k] = fakeImage(SIZES[k][0], SIZES[k][1]);
-});
+runtime.loadFakeAssets();
 
 const DT = 1 / 60;
 let frames = 0;
