@@ -9,6 +9,49 @@
  */
 
 const path = require('path');
+const fs = require('fs');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const assets = require(path.join(ROOT, 'src', 'assets'));
+
+// ------------------------------------------------------------------
+// 贴图真实尺寸：直接读 PNG 文件头
+//
+// 为什么不能写死：角色贴图被切图脚本从 230×211 换成 187×211 之后，
+// 判定框宽度跟着变（判定框是按绘制宽度算的），
+// 而这里还在按 230×211 造假图片 —— 无头测试测的手感跟真机完全不是一回事。
+// 所以这里运行时读 assets/img/ 下真实 PNG 的尺寸，
+// 以后再换素材测试自动跟着变。
+//
+// PNG 规范：8 字节签名 + 4 字节长度 + 4 字节 'IHDR' = 第 16 字节开始，
+// 接着 4 字节 width、4 字节 height，都是大端 uint32。不需要任何依赖。
+// ------------------------------------------------------------------
+function pngSize(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.length < 24 || buf.toString('ascii', 12, 16) !== 'IHDR') return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+// jpg（背景）保持写死的尺寸：背景只影响绘制，不参与判定，
+// 而且这里只需要宽高比，误差无所谓。
+const JPEG_SIZES = {
+  bgFar: [1024, 675], bgMid: [1024, 512], bgRoad: [1024, 308],
+};
+
+const SIZES = {};
+Object.keys(assets.IMAGES).forEach(function (k) {
+  const rel = assets.IMAGES[k];
+  if (/\.png$/i.test(rel)) {
+    const s = pngSize(path.join(ROOT, rel));
+    if (!s) {
+      console.error('读不出 PNG 尺寸：' + rel);
+      process.exit(1);
+    }
+    SIZES[k] = [s.width, s.height];
+  } else {
+    SIZES[k] = JPEG_SIZES[k];
+  }
+});
 
 // ------------------------------------------------------------------
 // 假的 wx 运行时
@@ -60,7 +103,7 @@ global.wx = {
     c.getContext = function () { return c.__ctx || (c.__ctx = fakeContext()); };
     return c;
   },
-  createImage: function () { return fakeImage(230, 211); },
+  createImage: function () { return fakeImage(SIZES.run0[0], SIZES.run0[1]); },
   createInnerAudioContext: function () {
     return {
       src: '', volume: 1, obeyMuteSwitch: false,
@@ -91,19 +134,7 @@ const game = new Game(canvas);
 // 只绑定输入，不走 boot()（Node 里没有 requestAnimationFrame，资源也用假图）
 game.bindInput();
 
-// 让资源「加载」立刻完成：给所有 key 一个假图片（尺寸用真实切图结果）
-const assets = require(path.join(__dirname, '..', '..', 'src', 'assets'));
-const SIZES = {
-  run0: [230, 211], run1: [230, 211], run2: [230, 211], run3: [230, 211],
-  air0: [230, 211], air1: [230, 211],
-  bgFar: [1024, 675], bgMid: [1024, 512], bgRoad: [1024, 308],
-  prop0: [201, 160], prop1: [117, 160], prop2: [114, 160],
-  prop3: [138, 160], prop4: [118, 160], prop5: [120, 160],
-  obstacle0: [270, 160], obstacle1: [218, 160], obstacle2: [118, 160],
-  obstacle3: [348, 160], obstacle4: [189, 160], obstacle5: [263, 160],
-  icon0: [64, 64], icon1: [64, 64], icon2: [64, 64], icon3: [64, 64],
-  icon4: [64, 64], icon5: [64, 64], icon6: [64, 64], icon7: [64, 64],
-};
+// 让资源「加载」立刻完成：给所有 key 一个假图片（尺寸取真实切图结果）
 Object.keys(SIZES).forEach(function (k) {
   assets.cache[k] = fakeImage(SIZES[k][0], SIZES[k][1]);
 });
@@ -136,6 +167,8 @@ function tap(x, y, holdFrames) {
 }
 
 console.log('=== 无头冒烟测试 ===');
+console.log('角色贴图真实尺寸：' + SIZES.run0[0] + '×' + SIZES.run0[1] +
+  '（运行时读 assets/img/ 下的 PNG 文件头）');
 
 // 1) 资源加载完成后进入游戏
 game.state = 'playing';

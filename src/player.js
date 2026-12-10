@@ -40,7 +40,7 @@ class Player {
   get drawSize() {
     const h = this.cfg.design.playerHeight;
     const img = assets.get('run0');
-    const aspect = img ? img.width / img.height : 230 / 211;
+    const aspect = img ? img.width / img.height : 187 / 211;
     return { w: Math.round(h * aspect), h: h };
   }
 

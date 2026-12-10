@@ -21,7 +21,7 @@ module.exports = {
     groundY: 575,         // 角色脚底所在的地面线（路面）
     curbY: 509,           // 路缘石顶面，装饰道具站在这条线上
     playerXRatio: 0.235,  // 角色固定在屏幕横向这个位置（占屏宽比例）
-    playerHeight: 180,    // 角色贴图绘制高度（贴图原生 230×211）
+    playerHeight: 180,    // 角色贴图绘制高度（贴图原生 187×211）
 
     // 三层视差背景。每层取原图的一个纵向切片，贴到屏幕的一个高度带里：
     //   fit='width'  按宽度铺满一屏（远景、中景）
@@ -86,9 +86,9 @@ module.exports = {
   // 玩家抱怨最多的一句话是「明明没碰到却死了」，所以判定框比贴图小很多。
   // ------------------------------------------------------------------
   collision: {
-    playerInsetX: 58,      // 角色贴图宽 196，但人只占中间，判定框左右各收 58
-    playerInsetTop: 16,    // 头顶留白（帽子上面是空的）
-    playerInsetBottom: 4,  // 脚底留白
+    playerInsetX: 40,      // 角色绘制宽 160，判定框左右各收 40，只剩 80 宽
+    playerInsetTop: 16,    // 头顶留白（实测头顶空白约 18 单位，判定框再收 16）
+    playerInsetBottom: 4,  // 脚底留白（实测脚底已贴到画布底边，留 4 单位余量）
     obstacleInsetX: 8,     // 障碍判定框左右各收 8
     obstacleInsetTop: 6,
     obstacleInsetBottom: 4,
