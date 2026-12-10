@@ -29,13 +29,24 @@ SHEETS = {
 
 
 def cut_white(img, thresh=235):
-    """白底转透明：只删与图像边缘连通的白色，保护角色内部的白色。"""
-    a = np.array(img.convert("RGB")).astype(np.int16)
-    bg = a.min(axis=2) >= thresh
+    """白底转透明：只删与图像边缘连通的白色，保护角色内部的白色。
+
+    两个坑（都踩过）：
+      1) 洪水填充必须迭代到收敛。只跑 4 次只够清掉贴图四周一圈的白边，
+         帧表源图有上百像素的白底，填不满，残留白底会把整张图算进 bbox，
+         于是图标被切成 14×105 的细条、障碍变成「小图 + 大白边」。
+      2) 已经透明的像素要保持透明。PNG 里透明像素的 RGB 往往是黑色，
+         按「非白即不透明」重算 alpha 会把那圈黑边变成实心黑框。
+    """
+    rgba = np.array(img.convert("RGBA"))
+    a = rgba[..., :3].astype(np.int16)
+    alpha0 = rgba[..., 3]
+    bg = (a.min(axis=2) >= thresh) | (alpha0 == 0)
+
     reach = np.zeros_like(bg)
     reach[0, :] = bg[0, :]; reach[-1, :] = bg[-1, :]
     reach[:, 0] |= bg[:, 0]; reach[:, -1] |= bg[:, -1]
-    for _ in range(4):
+    while True:
         up = np.zeros_like(reach); up[1:, :] = reach[:-1, :]
         dn = np.zeros_like(reach); dn[:-1, :] = reach[1:, :]
         lf = np.zeros_like(reach); lf[:, 1:] = reach[:, :-1]
@@ -44,8 +55,11 @@ def cut_white(img, thresh=235):
         if (nxt == reach).all():
             break
         reach = nxt
-    out = np.array(img.convert("RGBA"))
-    out[..., 3] = np.where(reach, 0, 255).astype(np.uint8)
+
+    out = rgba.copy()
+    new_alpha = np.where(reach, 0, 255).astype(np.uint8)
+    new_alpha[alpha0 == 0] = 0
+    out[..., 3] = new_alpha
     return Image.fromarray(out, "RGBA")
 
 

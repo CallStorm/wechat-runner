@@ -75,53 +75,53 @@
         {
           "file": "prop_0.png",
           "px": [
-            43,
-            176
+            201,
+            160
           ],
-          "bytes": 4140
+          "bytes": 44831
         },
         {
           "file": "prop_1.png",
           "px": [
-            43,
-            176
+            117,
+            160
           ],
-          "bytes": 2293
+          "bytes": 24731
         },
         {
           "file": "prop_2.png",
           "px": [
-            43,
-            176
+            114,
+            160
           ],
-          "bytes": 2498
+          "bytes": 23447
         },
         {
           "file": "prop_3.png",
           "px": [
-            43,
-            176
+            138,
+            160
           ],
-          "bytes": 2406
+          "bytes": 24169
         },
         {
           "file": "prop_4.png",
           "px": [
-            43,
-            176
+            118,
+            160
           ],
-          "bytes": 2514
+          "bytes": 25801
         },
         {
           "file": "prop_5.png",
           "px": [
-            43,
-            176
+            120,
+            160
           ],
-          "bytes": 3061
+          "bytes": 25481
         }
       ],
-      "total_bytes": 16912
+      "total_bytes": 168460
     },
     {
       "kind": "sheet",
@@ -134,53 +134,53 @@
         {
           "file": "obstacle_0.png",
           "px": [
-            48,
-            176
+            270,
+            160
           ],
-          "bytes": 3530
+          "bytes": 60773
         },
         {
           "file": "obstacle_1.png",
           "px": [
-            48,
-            176
+            218,
+            160
           ],
-          "bytes": 2829
+          "bytes": 51733
         },
         {
           "file": "obstacle_2.png",
           "px": [
-            48,
-            176
+            118,
+            160
           ],
-          "bytes": 2061
+          "bytes": 25895
         },
         {
           "file": "obstacle_3.png",
           "px": [
-            48,
-            176
+            348,
+            160
           ],
-          "bytes": 2013
+          "bytes": 55463
         },
         {
           "file": "obstacle_4.png",
           "px": [
-            48,
-            176
+            189,
+            160
           ],
-          "bytes": 2384
+          "bytes": 40663
         },
         {
           "file": "obstacle_5.png",
           "px": [
-            48,
-            176
+            263,
+            160
           ],
-          "bytes": 2325
+          "bytes": 53101
         }
       ],
-      "total_bytes": 15142
+      "total_bytes": 287628
     },
     {
       "kind": "sheet",
@@ -193,69 +193,69 @@
         {
           "file": "icon_0.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 802
+          "bytes": 7984
         },
         {
           "file": "icon_1.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 915
+          "bytes": 6929
         },
         {
           "file": "icon_2.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 810
+          "bytes": 6978
         },
         {
           "file": "icon_3.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 984
+          "bytes": 8237
         },
         {
           "file": "icon_4.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 902
+          "bytes": 6464
         },
         {
           "file": "icon_5.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 800
+          "bytes": 5337
         },
         {
           "file": "icon_6.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 748
+          "bytes": 5448
         },
         {
           "file": "icon_7.png",
           "px": [
-            14,
-            105
+            64,
+            64
           ],
-          "bytes": 957
+          "bytes": 7318
         }
       ],
-      "total_bytes": 6918
+      "total_bytes": 54695
     },
     {
       "kind": "background",
@@ -291,12 +291,12 @@
     }
   ],
   "totals": {
-    "image_bytes": 404475,
+    "image_bytes": 876286,
     "audio_bytes": 21101,
-    "total_bytes": 425576,
-    "total_kb": 415.6,
+    "total_bytes": 897387,
+    "total_kb": 876.4,
     "main_package_limit_kb": 4096,
-    "headroom_kb": 3680.4
+    "headroom_kb": 3219.6
   },
   "audio": [
     {

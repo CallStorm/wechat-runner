@@ -2,3 +2,7 @@ node_modules/
 .DS_Store
 *.log
 project.private.config.json
+
+# 浏览器预览的产物（由 tools/preview/build.js 生成）
+tools/preview/index.html
+tools/preview/shot*.png
