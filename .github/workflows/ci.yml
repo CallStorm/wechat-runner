@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  smoke:
+    name: 无头冒烟测试 + 包体积检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 零依赖项目，不需要 npm install
+      - name: 跑完整局（状态机 / 碰撞 / 结算 / 重开 / 暂停）
+        run: node tools/headless/sim.js
+
+      # 微信小游戏主包上限 4MB，超了直接 80051 报错
+      - name: 检查主包体积 < 4MB
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = require('path');
+            let total = 0;
+            (function walk(dir) {
+              for (const f of fs.readdirSync(dir)) {
+                if (f === '.git' || f === 'node_modules') continue;
+                const p = path.join(dir, f);
+                const st = fs.statSync(p);
+                if (st.isDirectory()) walk(p);
+                else if (!p.startsWith('tools') && !p.startsWith('docs') &&
+                         !p.endsWith('project.config.json')) total += st.size;
+              }
+            })('.');
+            const kb = Math.round(total / 1024);
+            console.log('主包体积 ' + kb + ' KB / 4096 KB');
+            if (kb > 4096) { console.error('主包超了 4MB'); process.exit(1); }
+          "
