@@ -7,7 +7,7 @@ on:
 
 jobs:
   smoke:
-    name: 无头冒烟测试 + 包体积检查
+    name: 无头冒烟测试 + 文档数字校验 + 包体积检查
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +19,15 @@ jobs:
       # 零依赖项目，不需要 npm install
       - name: 跑完整局（状态机 / 碰撞 / 结算 / 重开 / 暂停）
         run: node tools/headless/sim.js
+
+      # 手感测量：文档里所有手感数字的唯一来源。
+      # 改了物理参数忘了更新文档，下一步就会红。
+      - name: 跑手感测量脚本
+        run: node tools/headless/measure.js
+
+      # README.md 和 docs/GAMEPLAY.md 里的跳高表 / 障碍表必须跟实测逐格一致
+      - name: 校验文档数字与实测一致
+        run: node tools/headless/check-docs.js
 
       # 微信小游戏主包上限 4MB，超了直接 80051 报错
       - name: 检查主包体积 < 4MB
